@@ -1,0 +1,9 @@
+{
+  "rates": [
+    {
+      "apy": 3.25,
+      "since": "2026-07-05",
+      "source": "https://docs.polymarket.com/polymarket-learn/trading/holding-rewards"
+    }
+  ]
+}
