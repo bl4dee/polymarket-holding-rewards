@@ -7,6 +7,7 @@ Skips all writes when nothing changed so the cron doesn't spam commits.
 
 import html
 import json
+import math
 import string
 import sys
 import time
@@ -137,11 +138,15 @@ def simplify(m, qualified):
     event = next(
         e["slug"] for e in m["events"] if e["slug"] in qualified
     )
+    fees = m.get("feeSchedule") or {}
     return {
         "question": m["question"],
         "slug": m["slug"],
         "event": {"slug": event, "title": qualified[event]},
         "outcomes": [{"name": n, "price": p} for n, p in zip(names, prices)],
+        "bestBid": m.get("bestBid"),
+        "bestAsk": m.get("bestAsk"),
+        "feeRate": float(fees.get("rate") or 0) if m.get("feesEnabled") else 0,
         "liquidity": float(m.get("liquidityNum") or 0),
         "volume": float(m.get("volumeNum") or 0),
         "endDate": m.get("endDate"),
@@ -168,6 +173,42 @@ def update_rate_history():
     return hist
 
 
+def carry_and_days(m, now):
+    """Annualized taker return of buying the favorite at the ask and holding
+    to resolution, net of the taker fee, plus the holding reward.
+
+    Assumptions, stated on the page: the favorite pays out $1 exactly at
+    endDate; simple (non-compounded) annualization; the +rate reward term is
+    exact under martingale pricing (expected mark = current price).
+    Fee formula per the official docs: fee = shares * feeRate * p * (1-p).
+    """
+    if not m["endDate"]:
+        return None, None
+    try:
+        end = datetime.fromisoformat(m["endDate"].replace("Z", "+00:00"))
+    except ValueError:
+        return None, None
+    days = (end - now).total_seconds() / 86400
+    if days < 1:
+        return None, max(int(days), 0)
+
+    prices = [o["price"] for o in m["outcomes"]]
+    if not prices:
+        return None, int(days)
+    fav_is_yes = prices.index(max(prices)) == 0
+    bid, ask = m["bestBid"], m["bestAsk"]
+    if bid is not None and ask is not None and 0 < bid <= ask < 1:
+        cost = ask if fav_is_yes else 1 - bid  # No ask = 1 - Yes bid
+    else:
+        cost = max(prices)
+    if not 0 < cost < 1:
+        return None, int(days)
+    cost += m["feeRate"] * cost * (1 - cost)  # taker fee, paid at entry
+
+    convergence = (1 - cost) / cost * 365 / days * 100
+    return round(convergence + CURRENT_RATE, 1), int(days)
+
+
 def price_for(outcomes, name, fallback_index):
     for o in outcomes:
         if o["name"].lower() == name:
@@ -192,13 +233,51 @@ def render_rows(markets):
         no = price_for(m["outcomes"], "no", 1)
         yes_cell = f"{yes:.2f}" if yes is not None else DASH
         no_cell = f"{no:.2f}" if no is not None else DASH
+        carry = f"{m['carry']:.1f}%" if m["carry"] is not None else DASH
+        days = str(m["days"]) if m["days"] is not None else DASH
         end = html.escape(m["endDate"][:10]) if m["endDate"] else DASH
         rows.append(
             f'<tr><td><a href="{href}" rel="noopener">{q}</a>'
-            f"<td class=n>{yes_cell}<td class=n>{no_cell}"
+            f"<td class=n>{yes_cell}<td class=n>{no_cell}<td class=n>{carry}<td class=n>{days}"
             f"<td class=n>{fmt_num(m['liquidity'])}<td class=n>{fmt_num(m['volume'])}<td class=n>{end}"
         )
     return "\n".join(rows)
+
+
+def render_chart(markets):
+    """Scatter of carry vs days to resolution, inline SVG, log-scale y."""
+    pts = [(m["days"], m["carry"], m["question"]) for m in markets if m["carry"]]
+    if not pts:
+        return ""
+    w, h, pl, pr, pt, pb = 640, 250, 46, 10, 12, 30
+    xmax = max(d for d, c, q in pts) * 1.05
+    cmin, cmax = CURRENT_RATE, max(c for d, c, q in pts) * 1.2
+
+    def px(d):
+        return pl + d / xmax * (w - pl - pr)
+
+    def py(c):
+        span = math.log10(cmax) - math.log10(cmin)
+        return h - pb - (math.log10(c) - math.log10(cmin)) / span * (h - pb - pt)
+
+    out = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Annualized carry vs days to resolution, one point per market">']
+    out.append(f'<line x1="{pl}" y1="{h - pb}" x2="{w - pr}" y2="{h - pb}" stroke="#21262d"/>')
+    out.append(f'<line x1="{pl}" y1="{pt}" x2="{pl}" y2="{h - pb}" stroke="#21262d"/>')
+    out.append(f'<text x="{pl - 6}" y="{h - pb}" fill="#8b949e" font-size="10" text-anchor="end" dominant-baseline="middle">{CURRENT_RATE:g}%</text>')
+    for tick in (10, 30, 100, 300, 1000):
+        if cmin < tick <= cmax:
+            ty = py(tick)
+            out.append(f'<line x1="{pl}" y1="{ty:.1f}" x2="{w - pr}" y2="{ty:.1f}" stroke="#21262d" stroke-dasharray="2 4"/>')
+            out.append(f'<text x="{pl - 6}" y="{ty:.1f}" fill="#8b949e" font-size="10" text-anchor="end" dominant-baseline="middle">{tick}%</text>')
+    step = 180 if xmax > 400 else 90
+    for tick in range(0, int(xmax) + 1, step):
+        tx = px(tick)
+        out.append(f'<text x="{tx:.1f}" y="{h - pb + 14}" fill="#8b949e" font-size="10" text-anchor="middle">{tick}d</text>')
+    for d, c, q in pts:
+        label = html.escape(f"{q} \u2014 {c:.1f}% / {d}d")
+        out.append(f'<circle cx="{px(d):.1f}" cy="{py(c):.1f}" r="2.5" fill="#3fb950" fill-opacity="0.55"><title>{label}</title></circle>')
+    out.append("</svg>")
+    return "\n".join(out)
 
 
 def render_rate_rows(hist):
@@ -230,18 +309,23 @@ TEMPLATE = string.Template("""<!doctype html>
 <body>
 <main>
 <h1>Polymarket Holding Rewards Tracker</h1>
-<p>Polymarket currently pays <strong>$rate% APY</strong> in holding rewards on <strong>$count</strong> eligible markets. Updated $updated_human. Holding rewards accrue daily to positions held in eligible markets — no staking or lockup, just holding shares. Unofficial tracker.</p>
+<p>Polymarket currently pays <strong>$rate% APY</strong> in holding rewards on <strong>$count</strong> eligible markets. Updated $updated_human. Holding rewards accrue daily to positions held in eligible markets. Unofficial tracker.</p>
 
 <h2 id="markets">Eligible Markets</h2>
 <table id="mkts">
-<thead><tr><th>Market<th class=n>Yes<th class=n>No<th class=n>Liquidity<th class=n>Volume<th class=n>Ends</thead>
+<thead><tr><th>Market<th class=n>Yes<th class=n>No<th class=n>Carry<th class=n>Days<th class=n>Liquidity<th class=n>Volume<th class=n>Ends</thead>
 <tbody>
 $market_rows
 </tbody>
 </table>
+<p class=fn>Carry: annualized (simple, non-compounded) return of buying the favorite side at the current best ask, net of the taker fee where the market charges one, holding to scheduled resolution, plus the $rate% holding reward. Assumes the favorite pays out $$1 on the end date — higher carry means the market prices real uncertainty, not free yield. Resolution can lag the end date.</p>
 
 <h2 id="rate">Current Rate</h2>
 <p>The current holding rewards rate is <strong>$rate% APY</strong>, last verified on $rate_since against the official Polymarket documentation. The rate is set by Polymarket and can change at any time.</p>
+
+<h2 id="carry">Carry vs Time to Resolution</h2>
+<p>One point per eligible market: annualized carry (log scale) against days until scheduled resolution. Hover a point for the market. Points near the $rate% floor are priced as near-certain; anything far above it carries real resolution risk.</p>
+$chart
 
 <h2 id="history">Rate History</h2>
 <table>
@@ -310,6 +394,7 @@ def render_site(markets, hist, fetched_at):
         updated_human=fetched_at[:16].replace("T", " ") + " UTC",
         updated_iso=fetched_at,
         market_rows=render_rows(markets),
+        chart=render_chart(markets),
         rate_rows=render_rate_rows(hist),
     )
     (PUBLIC / "index.html").write_text(page)
@@ -339,6 +424,9 @@ def main():
     if not eligible:
         die("canary tripped: zero eligible markets after event filter")
     eligible.sort(key=lambda m: m["liquidity"], reverse=True)
+    now = datetime.now(timezone.utc)
+    for m in eligible:
+        m["carry"], m["days"] = carry_and_days(m, now)
     print(f"{len(eligible)} markets eligible for holding rewards")
 
     hist = update_rate_history()

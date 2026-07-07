@@ -31,3 +31,5 @@ th[data-dir="desc"]::after { content: " \2193"; }
 dt { color: var(--fg); font-weight: 600; margin-top: 12px; }
 dd { margin: 4px 0 0 0; color: var(--dim); }
 footer { margin-top: 48px; border-top: 1px solid var(--line); color: var(--dim); font-size: 12px; }
+.fn { color: var(--dim); font-size: 12px; }
+svg { width: 100%; height: auto; margin-top: 8px; }
