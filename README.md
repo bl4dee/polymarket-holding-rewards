@@ -17,6 +17,7 @@ Gamma API (public, no auth)
       v
  build.py (Python stdlib only)
       |  keyset pagination -> filter holdingRewardsEnabled
+      |  -> event-level cross-check (all active markets flagged, non-sports)
       |  canary: non-zero exit on schema change or zero matches
       v
  public/data/markets.json + rate-history.json
@@ -42,6 +43,7 @@ Notes from probing the real API (do not "simplify" these away):
 - The default `Python-urllib` User-Agent is rejected with HTTP 403; the script sends its own.
 - `outcomes` and `outcomePrices` are JSON-encoded strings inside the JSON, not arrays.
 - The API intermittently returns 422 under rapid paging; the script retries with exponential backoff and only fails after 5 attempts.
+- The market-level `holdingRewardsEnabled` flag over-selects: e.g. eliminated World Cup longshots carry it, but polymarket.com pays no holding rewards there. The frontend's "Earn 3.25%" badge appears only on events where every active market is flagged and the event is not sports. That rule was reverse-engineered by diffing server-rendered pages against API payloads and validated on 19/19 event pages; `build.py` applies it as a second-stage filter, entirely from Gamma data (no HTML scraping at runtime).
 
 ## Security model
 
@@ -61,7 +63,7 @@ Notes from probing the real API (do not "simplify" these away):
 
 - The 3.25% APY figure is a constant in `build.py`, verified manually against the [official documentation](https://docs.polymarket.com/polymarket-learn/trading/holding-rewards). The Gamma API does not expose the rate, so a rate change requires a one-line edit. The eligibility list itself is fully automatic.
 - "Every 30 minutes" is best-effort: GitHub scheduled workflows can be delayed or skipped under load, and GitHub disables cron on repos with no activity for 60 days (a commit re-enables it).
-- Eligibility is whatever `holdingRewardsEnabled` says. If Polymarket gates rewards on factors not in the API (position size, spread requirements), this tracker cannot see them.
+- Eligibility is inferred, not published. The Gamma API's market flag over-selects, the help-center event list is stale, and the site badge is the only user-visible ground truth. This tracker reproduces the badge rule (all active markets in the event flagged, non-sports); if Polymarket changes that frontend logic, the list can drift until the rule is re-derived.
 - Prices and liquidity are snapshots at fetch time, up to 30 minutes stale. This is a directory, not a trading terminal.
 - With ~220 eligible markets the uncompressed HTML runs ~60 KB; compressed transfer stays under the 30 KB target thanks to Cloudflare's brotli/gzip.
 

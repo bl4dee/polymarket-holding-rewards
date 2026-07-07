@@ -88,7 +88,47 @@ def fetch_all_markets():
     return markets
 
 
-def simplify(m):
+def qualifying_events(flagged):
+    """Return {event_slug: title} for events whose markets actually pay.
+
+    The market-level flag alone over-selects: polymarket.com only shows the
+    "Earn 3.25%" badge on an event when EVERY active market in that event is
+    flagged, and never on sports events (verified empirically against 19
+    event pages on 2026-07-06 -- e.g. eliminated World Cup longshots carry
+    the flag but the site pays no rewards there).
+    """
+    candidates = {}
+    for m in flagged:
+        for e in (m.get("events") or []):
+            candidates.setdefault(e["slug"], e.get("title") or e["slug"])
+    if not candidates:
+        die("canary tripped: flagged markets carry no event objects")
+    qualified = {}
+    for slug in sorted(candidates):
+        d = fetch_json(
+            "https://gamma-api.polymarket.com/events?slug=" + urllib.parse.quote(slug)
+        )
+        if not isinstance(d, list) or not d or "markets" not in d[0]:
+            die(f"schema change: /events?slug={slug} response malformed")
+        event = d[0]
+        tags = [t.get("label", "") for t in (event.get("tags") or [])]
+        if "Sports" in tags:
+            print(f"  skip (sports): {candidates[slug]}")
+            continue
+        active = [
+            m for m in event["markets"]
+            if m.get("active") and not m.get("closed")
+        ]
+        n_flagged = sum(1 for m in active if m.get("holdingRewardsEnabled") is True)
+        if active and n_flagged == len(active):
+            qualified[slug] = candidates[slug]
+        else:
+            print(f"  skip (partial {n_flagged}/{len(active)}): {candidates[slug]}")
+        time.sleep(0.2)
+    return qualified
+
+
+def simplify(m, qualified):
     missing = [k for k in ELIGIBLE_KEYS if k not in m]
     if missing:
         die(f"schema change: eligible market {m.get('slug', '?')} missing {missing}")
@@ -98,9 +138,13 @@ def simplify(m):
     prices = [float(p) for p in json.loads(m["outcomePrices"])]
     if len(names) != len(prices):
         die(f"schema change: outcomes/prices length mismatch on {m['slug']}")
+    event = next(
+        e["slug"] for e in m["events"] if e["slug"] in qualified
+    )
     return {
         "question": m["question"],
         "slug": m["slug"],
+        "event": {"slug": event, "title": qualified[event]},
         "outcomes": [{"name": n, "price": p} for n, p in zip(names, prices)],
         "liquidity": float(m.get("liquidityNum") or 0),
         "volume": float(m.get("volumeNum") or 0),
@@ -212,12 +256,12 @@ $rate_rows
 </table>
 
 <h2 id="how">How Holding Rewards Work</h2>
-<p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Not every market is eligible; this page lists the ones that are, refreshed every 30 minutes from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
+<p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Eligibility is decided per event: this page lists a market only when its event shows the &quot;Earn $rate%&quot; badge on polymarket.com, refreshed every 30 minutes from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
 
 <h2 id="faq">FAQ</h2>
 <dl>
 <dt>Which Polymarket markets earn holding rewards?</dt>
-<dd>Only markets where Polymarket has enabled the flag — currently $count of them. The full list is in the table above, updated every 30 minutes.</dd>
+<dd>Currently $count markets across the events Polymarket has enabled — the same set that shows the &quot;Earn $rate%&quot; badge on polymarket.com. The full list is in the table above, updated every 30 minutes.</dd>
 <dt>What is the current holding rewards APY?</dt>
 <dd>$rate% APY, as published in Polymarket's official documentation. If it changes, this page updates and the old rate stays in the Rate History table.</dd>
 <dt>Do I need to stake or lock anything?</dt>
@@ -294,9 +338,22 @@ def main():
     DATA.mkdir(parents=True, exist_ok=True)
 
     raw = fetch_all_markets()
-    eligible = [simplify(m) for m in raw if m.get("holdingRewardsEnabled") is True]
-    if not eligible:
+    flagged = [m for m in raw if m.get("holdingRewardsEnabled") is True]
+    if not flagged:
         die("canary tripped: zero markets have holdingRewardsEnabled=true")
+    print(f"{len(flagged)} markets carry the holdingRewardsEnabled flag")
+
+    qualified = qualifying_events(flagged)
+    if not qualified:
+        die("canary tripped: no event passes the eligibility rule")
+    print(f"{len(qualified)} events qualify (all active markets flagged, non-sports)")
+
+    eligible = [
+        simplify(m, qualified) for m in flagged
+        if any(e.get("slug") in qualified for e in (m.get("events") or []))
+    ]
+    if not eligible:
+        die("canary tripped: zero eligible markets after event filter")
     eligible.sort(key=lambda m: m["liquidity"], reverse=True)
     print(f"{len(eligible)} markets eligible for holding rewards")
 
