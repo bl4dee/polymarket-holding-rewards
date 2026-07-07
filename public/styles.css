@@ -14,7 +14,14 @@ body {
   color: var(--fg);
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
 }
-main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; }
+main { max-width: 1440px; margin: 0 auto; padding: 24px 16px 48px; }
+.cols { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; align-items: start; }
+.scroll { max-height: calc(100vh - 96px); overflow-y: auto; border: 1px solid var(--line); }
+.scroll thead th { position: sticky; top: 0; background: var(--bg); }
+@media (max-width: 1000px) {
+  .cols { grid-template-columns: 1fr; }
+  .scroll { max-height: 60vh; }
+}
 h1 { font-size: 18px; margin: 0 0 12px; }
 h2 { font-size: 14px; margin: 32px 0 8px; color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
 p { margin: 8px 0; }

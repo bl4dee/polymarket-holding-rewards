@@ -311,15 +311,21 @@ TEMPLATE = string.Template("""<!doctype html>
 <h1>Polymarket Holding Rewards Tracker</h1>
 <p>Polymarket currently pays <strong>$rate% APY</strong> in holding rewards on <strong>$count</strong> eligible markets. Updated $updated_human. Holding rewards accrue daily to positions held in eligible markets. Unofficial tracker.</p>
 
+<div class=cols>
+<section>
 <h2 id="markets">Eligible Markets</h2>
+<div class=scroll>
 <table id="mkts">
 <thead><tr><th>Market<th class=n>Yes<th class=n>No<th class=n>Carry<th class=n>Days<th class=n>Liquidity<th class=n>Volume<th class=n>Ends</thead>
 <tbody>
 $market_rows
 </tbody>
 </table>
+</div>
 <p class=fn>Carry: annualized (simple, non-compounded) return of buying the favorite side at the current best ask, net of the taker fee where the market charges one, holding to scheduled resolution, plus the $rate% holding reward. Assumes the favorite pays out $$1 on the end date — higher carry means the market prices real uncertainty, not free yield. Resolution can lag the end date.</p>
+</section>
 
+<section>
 <h2 id="rate">Current Rate</h2>
 <p>The current holding rewards rate is <strong>$rate% APY</strong>, last verified on $rate_since against the official Polymarket documentation. The rate is set by Polymarket and can change at any time.</p>
 
@@ -337,6 +343,8 @@ $rate_rows
 
 <h2 id="how">How Holding Rewards Work</h2>
 <p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Eligibility is decided per event: this page lists a market only when its event shows the &quot;Earn $rate%&quot; badge on polymarket.com, refreshed every 30 minutes from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
+</section>
+</div>
 
 <footer>
 <p>Unofficial. Not affiliated with Polymarket. Not financial advice. Data from the public Gamma API. <a href="$repo_url" rel="noopener">Source on GitHub</a>. Last updated $updated_iso.</p>
