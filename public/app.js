@@ -1,6 +1,5 @@
 "use strict";
-// Progressive enhancement only: the table is fully rendered at build time.
-// This adds client-side sorting on header click. No fetches, no storage.
+// click a header to sort; table is rendered at build time, this is optional
 (function () {
   var table = document.getElementById("mkts");
   if (!table || !table.tHead) return;

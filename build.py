@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Fetch Polymarket holding-rewards markets and regenerate the static site.
+"""Rebuild the site from the Gamma API. Stdlib only.
 
-Stdlib only. Fails loudly (non-zero exit) if the API schema changes or if
-zero markets match the filter -- this script is a canary, not a best-effort
-scraper. Writes nothing if the data has not changed since the last run.
+Exits non-zero on schema changes or zero matches -- a red CI run is the alarm.
+Skips all writes when nothing changed so the cron doesn't spam commits.
 """
 
 import html
@@ -21,26 +20,25 @@ ROOT = Path(__file__).resolve().parent
 PUBLIC = ROOT / "public"
 DATA = PUBLIC / "data"
 
-# Offset pagination on /markets is capped at 2000; the API itself directs
-# deep pagination to /markets/keyset (cursor param is `after_cursor`).
+# /markets offset paging caps at 2000, keyset is the only way to get everything
 API_BASE = "https://gamma-api.polymarket.com/markets/keyset?active=true&closed=false&limit=100"
-# The default Python-urllib UA is rejected with 403.
+# default urllib UA gets 403
 USER_AGENT = "polymarket-holding-rewards/1.0 (+https://github.com/bl4dee/polymarket-holding-rewards)"
 
 SITE_URL = "https://polymarket-holding-rewards.pages.dev"
 REPO_URL = "https://github.com/bl4dee/polymarket-holding-rewards"
 
-# Verified against the official article on 2026-07-05.
+# rate isn't in the API; checked against the docs page 2026-07-05
 CURRENT_RATE = 3.25
 RATE_SOURCE = "https://docs.polymarket.com/polymarket-learn/trading/holding-rewards"
-RATE_SINCE = "2026-07-05"  # date the rate was last source-checked
+RATE_SINCE = "2026-07-05"
 
-# Schema canary: every market object must carry these keys. Gamma omits
-# some fields per-market (endDate, liquidityNum) instead of sending null,
-# so only universally-present keys belong here.
+# gamma drops optional fields (endDate, liquidityNum) instead of sending null,
+# so only always-present keys go in the schema check
 REQUIRED_KEYS = {"question", "slug", "holdingRewardsEnabled"}
-# Keys every *eligible* market must carry (checked in simplify()).
 ELIGIBLE_KEYS = ("question", "slug", "outcomes", "outcomePrices")
+
+DASH = "&#8212;"
 
 
 def die(msg):
@@ -89,13 +87,12 @@ def fetch_all_markets():
 
 
 def qualifying_events(flagged):
-    """Return {event_slug: title} for events whose markets actually pay.
+    """Events that actually pay, as {slug: title}.
 
-    The market-level flag alone over-selects: polymarket.com only shows the
-    "Earn 3.25%" badge on an event when EVERY active market in that event is
-    flagged, and never on sports events (verified empirically against 19
-    event pages on 2026-07-06 -- e.g. eliminated World Cup longshots carry
-    the flag but the site pays no rewards there).
+    The market flag over-selects (eliminated World Cup longshots carry it).
+    The site only shows the badge when every active market in the event is
+    flagged and the event isn't sports. Rule checked against 19 event pages
+    on 2026-07-06.
     """
     candidates = {}
     for m in flagged:
@@ -132,8 +129,7 @@ def simplify(m, qualified):
     missing = [k for k in ELIGIBLE_KEYS if k not in m]
     if missing:
         die(f"schema change: eligible market {m.get('slug', '?')} missing {missing}")
-    # outcomes / outcomePrices arrive as JSON-encoded strings. A parse
-    # failure means the schema changed, so let it raise.
+    # these are JSON strings inside the JSON; a parse error should crash
     names = json.loads(m["outcomes"])
     prices = [float(p) for p in json.loads(m["outcomePrices"])]
     if len(names) != len(prices):
@@ -181,7 +177,7 @@ def price_for(outcomes, name, fallback_index):
     return None
 
 
-def fmt_usd(n):
+def fmt_num(n):
     return f"{n:,.0f}"
 
 
@@ -194,13 +190,13 @@ def render_rows(markets):
         )
         yes = price_for(m["outcomes"], "yes", 0)
         no = price_for(m["outcomes"], "no", 1)
-        yes_cell = f"{yes:.2f}" if yes is not None else "&#8212;"
-        no_cell = f"{no:.2f}" if no is not None else "&#8212;"
-        end = html.escape(m["endDate"][:10]) if m["endDate"] else "&#8212;"
+        yes_cell = f"{yes:.2f}" if yes is not None else DASH
+        no_cell = f"{no:.2f}" if no is not None else DASH
+        end = html.escape(m["endDate"][:10]) if m["endDate"] else DASH
         rows.append(
             f'<tr><td><a href="{href}" rel="noopener">{q}</a>'
             f"<td class=n>{yes_cell}<td class=n>{no_cell}"
-            f"<td class=n>{fmt_usd(m['liquidity'])}<td class=n>{fmt_usd(m['volume'])}<td class=n>{end}"
+            f"<td class=n>{fmt_num(m['liquidity'])}<td class=n>{fmt_num(m['volume'])}<td class=n>{end}"
         )
     return "\n".join(rows)
 
@@ -257,18 +253,6 @@ $rate_rows
 
 <h2 id="how">How Holding Rewards Work</h2>
 <p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Eligibility is decided per event: this page lists a market only when its event shows the &quot;Earn $rate%&quot; badge on polymarket.com, refreshed every 30 minutes from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
-
-<h2 id="faq">FAQ</h2>
-<dl>
-<dt>Which Polymarket markets earn holding rewards?</dt>
-<dd>Currently $count markets across the events Polymarket has enabled — the same set that shows the &quot;Earn $rate%&quot; badge on polymarket.com. The full list is in the table above, updated every 30 minutes.</dd>
-<dt>What is the current holding rewards APY?</dt>
-<dd>$rate% APY, as published in Polymarket's official documentation. If it changes, this page updates and the old rate stays in the Rate History table.</dd>
-<dt>Do I need to stake or lock anything?</dt>
-<dd>No. Rewards accrue on shares you simply hold in eligible markets and are paid out automatically.</dd>
-<dt>Is this site affiliated with Polymarket?</dt>
-<dd>No. It is an unofficial tracker built on Polymarket's public Gamma API. Nothing here is financial advice.</dd>
-</dl>
 
 <footer>
 <p>Unofficial. Not affiliated with Polymarket. Not financial advice. Data from the public Gamma API. <a href="$repo_url" rel="noopener">Source on GitHub</a>. Last updated $updated_iso.</p>
