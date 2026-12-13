@@ -4,7 +4,7 @@
 
 Live tracker of every Polymarket market eligible for holding rewards (currently 5% APY), sorted by highest annualized return, refreshed once a day.
 
-Live site: https://polymarket-holding-rewards.pages.dev
+Live site: https://polymarket-holding-rewards.bl4dee.workers.dev
 
 ![screenshot placeholder](docs/screenshot.png)
 

@@ -26,7 +26,7 @@ API_BASE = "https://gamma-api.polymarket.com/markets/keyset?active=true&closed=f
 # default urllib UA gets 403
 USER_AGENT = "polymarket-holding-rewards/1.0 (+https://github.com/bl4dee/polymarket-holding-rewards)"
 
-SITE_URL = "https://polymarket-holding-rewards.pages.dev"
+SITE_URL = "https://polymarket-holding-rewards.bl4dee.workers.dev"
 REPO_URL = "https://github.com/bl4dee/polymarket-holding-rewards"
 
 # rate isn't in the API. polymarket.com's frontend hardcodes it: 3.25% before
