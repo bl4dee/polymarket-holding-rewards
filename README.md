@@ -1,79 +1,39 @@
 # polymarket-holding-rewards
 
-[![update-data](https://github.com/bl4dee/polymarket-holding-rewards/actions/workflows/update.yml/badge.svg)](https://github.com/bl4dee/polymarket-holding-rewards/actions/workflows/update.yml)
+Lists every Polymarket market that pays the 5% holding reward.
 
-Live tracker of every Polymarket market eligible for holding rewards (currently 5% APY), sorted by highest annualized return, refreshed once a day.
+Site: https://polymarket-holding-rewards.bl4dee.workers.dev
 
-Live site: https://polymarket-holding-rewards.bl4dee.workers.dev
+Polymarket pays 5% a year on positions in some long-term markets, but its site has no page that shows only those markets. This repo builds one.
 
-![screenshot placeholder](docs/screenshot.png)
+## How it works
 
-## Architecture
+A GitHub Actions workflow runs `build.py` once a day at 12:00 UTC.
 
-```
-Gamma API (public, no auth)
-      |
-      |  GitHub Actions cron, daily
-      v
- build.py (Python stdlib only)
-      |  keyset pagination -> filter holdingRewardsEnabled
-      |  -> event-level cross-check (all active markets flagged)
-      |  canary: non-zero exit on schema change or zero matches
-      v
- public/data/markets.json + rate-history.json
-      |
-      |  git commit only if data changed
-      v
- public/index.html (fully rendered at build time)
-      |
-      v
- Cloudflare Workers static assets (wrangler.jsonc; deploys `public/` on push)
-```
+1. It downloads every open market from Polymarket's public API (about 1,000 requests of 100 markets each).
+2. It keeps markets where `holdingRewardsEnabled` is true.
+3. For each event those markets belong to, it fetches the full event and keeps it only if every open market in it has the flag. That matches when polymarket.com shows the "Earn 5%" badge.
+4. It writes `public/index.html` and `public/data/markets.json`.
+5. If anything changed, it commits and pushes. Cloudflare deploys `public/` on every push to `main` (see `wrangler.jsonc`).
 
-Design decisions, and why:
+If the API response changes shape or no markets match, the script exits with an error and the site keeps its last good data.
 
-- **Zero runtime dependencies.** No npm, no pip, no framework, no build tooling. The entire supply-chain surface is the Python standard library and one SHA-pinned GitHub Action. There is nothing to audit on `npm install` because there is no `npm install`.
-- **Git history as a free time-series database.** Every data change is a commit with a meaningful message (`data: update markets (N eligible)`). `git log -p public/data/markets.json` reconstructs the entire history of eligibility, prices, and liquidity with no database to run or pay for.
-- **Fail-loud canary.** The script exits non-zero if the API response shape changes, if `outcomes`/`outcomePrices` stop parsing, or if zero markets match the filter. A red workflow badge is the alerting system. Errors are never swallowed to keep the site green while serving stale or wrong data.
-- **Designed for the rate to change.** The current APY lives in one constant. When it changes, `rate-history.json` gets a new appended entry; old rates never leave the page. The `<title>` deliberately never contains the rate so search results do not go stale.
-
-Notes from probing the real API (do not "simplify" these away):
-
-- Offset pagination on `/markets` is hard-capped at 2000; the API error itself directs you to `/markets/keyset`. The cursor parameter is `after_cursor`, fed from `next_cursor` in each response.
-- The default `Python-urllib` User-Agent is rejected with HTTP 403; the script sends its own.
-- `outcomes` and `outcomePrices` are JSON-encoded strings inside the JSON, not arrays.
-- The API intermittently returns 422 under rapid paging; the script retries with exponential backoff and only fails after 5 attempts.
-- The market-level `holdingRewardsEnabled` flag over-selects: some events carry it on only part of their markets, and polymarket.com shows no badge there. The frontend's "Earn 5%" badge appears only on events where every active market is flagged. (A non-sports condition was dropped on 2026-12-13 after a sports event was seen showing the badge.) That rule was reverse-engineered by diffing server-rendered pages against API payloads and validated on 19/19 event pages; `build.py` applies it as a second-stage filter, entirely from Gamma data (no HTML scraping at runtime).
-
-## Security model
-
-- No backend, no database, no user data, no cookies, no localStorage, no analytics, no third-party requests at runtime. The page makes zero network requests beyond same-origin assets.
-- Strict Content-Security-Policy delivered as a real HTTP header via Cloudflare's `_headers` file: `default-src 'none'; img-src https://polymarket-upload.s3.us-east-2.amazonaws.com; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'`.
-- All API-derived strings (market titles, slugs) are treated as untrusted input and escaped with `html.escape` / `urllib.parse.quote` at build time. The client-side JS never uses `innerHTML`.
-- The single GitHub Action is pinned by full commit SHA, not a tag. Workflow permissions are `contents: write` and nothing else. No secrets exist anywhere in the pipeline.
-- The repository is private; Cloudflare deploys only the `public/` directory (see `wrangler.jsonc`), so repo internals are never served.
-
-## Performance
-
-- Total page weight target under 30 KB compressed; the page is one HTML file, one small stylesheet, and ~1 KB of JS.
-- Renders completely with JavaScript disabled. The table is generated into the HTML at build time; JS only adds column sorting.
-- No webfonts, no icons, no images, no render-blocking third-party anything. Target: Lighthouse 100s across the board.
-
-## Limitations
-
-- The 5% APY figure (since 2026-12-09; 3.25% before) is a constant in `build.py`, taken from polymarket.com's frontend code, which hardcodes the rate. The [help-center article](https://help.polymarket.com/en/articles/13364459-holding-rewards) still says 3.25%. The Gamma API does not expose the rate, so a rate change requires a one-line edit. The eligibility list itself is fully automatic.
-- The daily schedule is best-effort: GitHub scheduled workflows can be delayed or skipped under load, and GitHub disables cron on repos with no activity for 60 days (a commit re-enables it).
-- Eligibility is inferred, not published. The Gamma API's market flag over-selects, the help-center event list is stale, and the site badge is the only user-visible ground truth. This tracker reproduces the badge rule (all active markets in the event flagged); if Polymarket changes that frontend logic, the list can drift until the rule is re-derived.
-- Prices and liquidity are snapshots at fetch time, up to a day stale. This is a directory, not a trading terminal.
-- With ~220 eligible markets the uncompressed HTML runs ~60 KB; compressed transfer stays under the 30 KB target thanks to Cloudflare's brotli/gzip.
-
-## Local development
+## Run it locally
 
 ```
-python3 build.py        # fetches live data, writes public/
+python3 build.py
 python3 -m http.server -d public 8000
 ```
 
+No dependencies besides Python 3. A full run takes about 10 minutes.
+
+## Things to know
+
+- The rate is not in the API. It is the `CURRENT_RATE` constant in `build.py` and has to be changed by hand. Polymarket's site code switched it from 3.25% to 5% on 2026-12-09. Their help article still says 3.25%.
+- `holdingRewardsEnabled` alone lists a few markets that polymarket.com does not badge, which is why step 3 exists.
+- The API blocks Python's default User-Agent, caps offset paging at 2,000 results (so the script uses `/markets/keyset`), and returns `outcomes` and `outcomePrices` as JSON strings.
+- Prices on the site can be up to a day old.
+
 ## License
 
-MIT. Unofficial; not affiliated with Polymarket. Not financial advice.
+MIT. Not affiliated with Polymarket. Not financial advice.

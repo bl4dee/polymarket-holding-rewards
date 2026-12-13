@@ -348,11 +348,11 @@ TEMPLATE = string.Template("""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Polymarket Holding Rewards — Live APY Tracker</title>
+<title>Polymarket holding rewards markets</title>
 <meta name="description" content="$meta_description">
 <link rel="canonical" href="$site_url/">
 <link rel="stylesheet" href="styles.css">
-<meta property="og:title" content="Polymarket Holding Rewards — Live APY Tracker">
+<meta property="og:title" content="Polymarket holding rewards markets">
 <meta property="og:description" content="$meta_description">
 <meta property="og:type" content="website">
 <meta property="og:url" content="$site_url/">
@@ -369,10 +369,10 @@ TEMPLATE = string.Template("""<!doctype html>
 <details class=explain>
 <summary>What is the $rate% holding reward?</summary>
 <div>
-<p>Polymarket pays you <b>$rate% a year on the value of your position</b> in these markets, on top of whatever you win or lose on the bet itself. It's meant to keep prices accurate on long-term markets, where people otherwise wouldn't want to tie up money for months.</p>
+<p>Polymarket pays you <b>$rate% a year on the value of your position</b> in these markets, on top of whatever you win or lose on the bet itself. Polymarket says it does this to keep long-term prices accurate.</p>
 <ul>
 <li><b>Yes and No both count.</b> Your whole position in the market earns it, valued at the current midpoint price.</li>
-<li><b>Sampled hourly, paid daily.</b> Your position value is checked once an hour at a random time and the reward lands in your account every day. Nothing to stake, lock or claim.</li>
+<li><b>Sampled hourly, paid daily.</b> Your position value is checked once an hour at a random time and the reward lands in your account every day. You don't have to claim it.</li>
 <li><b>Example:</b> $$1,000 of shares held for a year earns about $$$rate_dollars (about $$$rate_daily a day), as long as the price stays the same. If the price moves, the reward moves with your position's value.</li>
 <li><b>You can still lose the bet.</b> The reward doesn't protect you if your side resolves to $$0. Positions priced near 99¢ are the closest thing to a savings account.</li>
 <li><b>Only some markets qualify.</b> Polymarket picks them. The rate is set by Polymarket and can change: it was 3.25% until Dec 9, 2026.</li>
