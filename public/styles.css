@@ -91,7 +91,11 @@ main { max-width: 1360px; margin: 0 auto; padding: 24px 16px 48px; }
 #empty { color: var(--dim); }
 @media (max-width: 700px) { .bar { flex-direction: column; align-items: stretch; } }
 
-.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.brand { display: flex; align-items: center; gap: 14px; }
+.tile { width: 52px; height: 52px; border-radius: 12px; background: #2d2814; color: var(--gold); display: grid; place-items: center; flex: none; }
+.brand h1 { font-size: 24px; line-height: 1.2; }
+.brand .sub { margin: 2px 0 0; color: var(--dim); font-size: 14px; }
 .head h1 { margin: 0; }
 .gh { display: inline-flex; align-items: center; gap: 8px; padding: 7px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; }
 .gh:hover { color: var(--fg); border-color: #3d4756; }
