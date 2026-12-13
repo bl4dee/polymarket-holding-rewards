@@ -4,8 +4,6 @@ Lists every Polymarket market that pays the 5% holding reward.
 
 Site: https://polymarket-holding-rewards.bl4dee.workers.dev
 
-Polymarket pays 5% a year on positions in some long-term markets, but its site has no page that shows only those markets. This repo builds one.
-
 ## How it works
 
 A GitHub Actions workflow runs `build.py` once a day at 12:00 UTC.
