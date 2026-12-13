@@ -1,4 +1,4 @@
 /*
-  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'none'; img-src https://polymarket-upload.s3.us-east-2.amazonaws.com; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

@@ -1,33 +1,47 @@
 "use strict";
-// click a header to sort; table is rendered at build time, this is optional
+// category tabs + sort dropdown; cards are rendered at build time
 (function () {
-  var table = document.getElementById("mkts");
-  if (!table || !table.tHead) return;
-  var tbody = table.tBodies[0];
-  var headers = table.tHead.rows[0].cells;
+  var grid = document.getElementById("cards");
+  var sel = document.getElementById("sort");
+  var nav = document.getElementById("cats");
+  var empty = document.getElementById("empty");
+  if (!grid || !sel || !nav) return;
+  var cards = Array.prototype.slice.call(grid.children);
 
-  function cellValue(row, i) {
-    var text = row.cells[i].textContent.trim();
-    var num = parseFloat(text.replace(/,/g, ""));
-    return isNaN(num) ? text.toLowerCase() : num;
+  function num(c, k) { return parseFloat(c.dataset[k]) || 0; }
+  var sorters = {
+    v24: function (a, b) { return num(b, "v24") - num(a, "v24"); },
+    vol: function (a, b) { return num(b, "vol") - num(a, "vol"); },
+    liq: function (a, b) { return num(b, "liq") - num(a, "liq"); },
+    comp: function (a, b) { return num(b, "comp") - num(a, "comp"); },
+    new: function (a, b) { return b.dataset.new < a.dataset.new ? -1 : b.dataset.new > a.dataset.new ? 1 : 0; },
+    end: function (a, b) {
+      var x = a.dataset.end || "9999", y = b.dataset.end || "9999";
+      return x < y ? -1 : x > y ? 1 : 0;
+    }
+  };
+
+  function apply() {
+    var on = nav.querySelector(".on");
+    var cat = on ? on.dataset.cat : "";
+    var shown = 0;
+    cards.sort(sorters[sel.value] || sorters.v24);
+    cards.forEach(function (c) {
+      var ok = !cat || (" " + c.dataset.cats + " ").indexOf(" " + cat + " ") !== -1;
+      c.hidden = !ok;
+      if (ok) shown++;
+      grid.appendChild(c);
+    });
+    if (empty) empty.hidden = shown > 0;
   }
 
-  Array.prototype.forEach.call(headers, function (th, i) {
-    th.addEventListener("click", function () {
-      var dir = th.dataset.dir === "asc" ? -1 : 1;
-      Array.prototype.forEach.call(headers, function (h) {
-        delete h.dataset.dir;
-      });
-      th.dataset.dir = dir === 1 ? "asc" : "desc";
-      var rows = Array.prototype.slice.call(tbody.rows);
-      rows.sort(function (a, b) {
-        var x = cellValue(a, i);
-        var y = cellValue(b, i);
-        if (typeof x === "number" && typeof y === "number") return (x - y) * dir;
-        x = String(x); y = String(y);
-        return x < y ? -dir : x > y ? dir : 0;
-      });
-      rows.forEach(function (r) { tbody.appendChild(r); });
-    });
+  nav.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    Array.prototype.forEach.call(nav.children, function (x) { x.classList.remove("on"); });
+    b.classList.add("on");
+    apply();
   });
+  sel.addEventListener("change", apply);
+  apply();
 })();

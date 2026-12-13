@@ -29,10 +29,12 @@ USER_AGENT = "polymarket-holding-rewards/1.0 (+https://github.com/bl4dee/polymar
 SITE_URL = "https://polymarket-holding-rewards.pages.dev"
 REPO_URL = "https://github.com/bl4dee/polymarket-holding-rewards"
 
-# rate isn't in the API; checked against the docs page 2026-07-05
-CURRENT_RATE = 3.25
-RATE_SOURCE = "https://docs.polymarket.com/polymarket-learn/trading/holding-rewards"
-RATE_SINCE = "2026-07-05"
+# rate isn't in the API. polymarket.com's frontend hardcodes it: 3.25% before
+# 2026-12-09 UTC, 5% from then on (help-center article still says 3.25%).
+# Checked 2026-12-13.
+CURRENT_RATE = 5
+RATE_SOURCE = "https://help.polymarket.com/en/articles/13364459-holding-rewards"
+RATE_SINCE = "2026-12-09"
 
 # gamma drops optional fields (endDate, liquidityNum) instead of sending null,
 # so only always-present keys go in the schema check
@@ -87,13 +89,34 @@ def fetch_all_markets():
     return markets
 
 
+# top-level categories, same names as polymarket.com's nav, matched on event tag labels
+CATEGORIES = (
+    "Politics", "Elections", "Geopolitics", "World", "Crypto", "Finance",
+    "Economy", "Earnings", "Tech", "AI", "Science", "Culture", "Sports",
+)
+
+
+def event_info(event, fallback_title):
+    labels = {t.get("label") for t in (event.get("tags") or [])}
+    return {
+        "title": event.get("title") or fallback_title,
+        "image": event.get("icon") or event.get("image"),
+        "categories": [c for c in CATEGORIES if c in labels],
+        "volume24hr": float(event.get("volume24hr") or 0),
+        "liquidity": float(event.get("liquidity") or 0),
+        "created": event.get("startDate") or event.get("createdAt") or "",
+        "endDate": event.get("endDate") or "",
+        "competitive": float(event.get("competitive") or 0),
+    }
+
+
 def qualifying_events(flagged):
     """Events that actually pay, as {slug: title}.
 
-    The market flag over-selects (eliminated World Cup longshots carry it).
-    The site only shows the badge when every active market in the event is
-    flagged and the event isn't sports. Rule checked against 19 event pages
-    on 2026-07-06.
+    The market flag over-selects. The site only shows the badge when every
+    active market in the event is flagged. Rule checked against 19 event pages
+    on 2026-07-06. The old non-sports exclusion was dropped 2026-12-13: the
+    Man City relegation event (Sports) shows "Earn 5%" on polymarket.com.
     """
     candidates = {}
     for m in flagged:
@@ -109,17 +132,13 @@ def qualifying_events(flagged):
         if not isinstance(d, list) or not d or "markets" not in d[0]:
             die(f"schema change: /events?slug={slug} response malformed")
         event = d[0]
-        tags = [t.get("label", "") for t in (event.get("tags") or [])]
-        if "Sports" in tags:
-            print(f"  skip (sports): {candidates[slug]}")
-            continue
         active = [
             m for m in event["markets"]
             if m.get("active") and not m.get("closed")
         ]
         n_flagged = sum(1 for m in active if m.get("holdingRewardsEnabled") is True)
         if active and n_flagged == len(active):
-            qualified[slug] = candidates[slug]
+            qualified[slug] = event_info(event, candidates[slug])
         else:
             print(f"  skip (partial {n_flagged}/{len(active)}): {candidates[slug]}")
         time.sleep(0.2)
@@ -142,7 +161,9 @@ def simplify(m, qualified):
     return {
         "question": m["question"],
         "slug": m["slug"],
-        "event": {"slug": event, "title": qualified[event]},
+        "event": {"slug": event, **qualified[event]},
+        "label": m.get("groupItemTitle") or m["question"],
+        "image": m.get("icon") or m.get("image"),
         "outcomes": [{"name": n, "price": p} for n, p in zip(names, prices)],
         "bestBid": m.get("bestBid"),
         "bestAsk": m.get("bestAsk"),
@@ -196,6 +217,7 @@ def carry_and_days(m, now):
     if not prices:
         return None, int(days)
     fav_is_yes = prices.index(max(prices)) == 0
+    m["side"] = "Yes" if fav_is_yes else "No"
     bid, ask = m["bestBid"], m["bestAsk"]
     if bid is not None and ask is not None and 0 < bid <= ask < 1:
         cost = ask if fav_is_yes else 1 - bid  # No ask = 1 - Yes bid
@@ -222,73 +244,103 @@ def fmt_num(n):
     return f"{n:,.0f}"
 
 
-def render_rows(markets):
-    rows = []
+def pct(p):
+    if p is None:
+        return DASH
+    if p < 0.005:
+        return "&lt;1%"
+    if p > 0.995:
+        return "&gt;99%"
+    return f"{p * 100:.0f}%"
+
+
+def fmt_vol(v):
+    for div, suf in ((1e9, "B"), (1e6, "M"), (1e3, "K")):
+        if v >= div:
+            return f"${v / div:.0f}{suf}"
+    return f"${v:.0f}"
+
+
+def market_href(m):
+    return html.escape(
+        "https://polymarket.com/market/" + urllib.parse.quote(m["slug"], safe="-_.~")
+    )
+
+
+def gauge(p):
+    """Half-circle chance gauge, SVG attributes only (CSP forbids inline style)."""
+    p = max(0.0, min(1.0, p or 0.0))
+    arc = 3.14159 * 40
+    cls = "hi" if p >= 0.5 else "lo"
+    return (
+        f'<div class=gauge><svg viewBox="0 0 100 56" aria-hidden="true">'
+        f'<path d="M10 50 A40 40 0 0 1 90 50" class=track />'
+        f'<path d="M10 50 A40 40 0 0 1 90 50" class="fill {cls}" '
+        f'stroke-dasharray="{arc * p:.1f} {arc:.1f}" /></svg>'
+        f"<b>{pct(p)}</b><span>chance</span></div>"
+    )
+
+
+SPROUT = (
+    '<svg viewBox="0 0 24 24" width=14 height=14 aria-hidden="true"><path d="M12 21v-9m0 0C12 7 9 4 4 4c0 5 3 8 8 8Zm0 0c0-4 2.5-7 8-7 0 4.5-3 7-8 7Z" '
+    'fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+
+def render_nav(markets):
+    present = set()
     for m in markets:
-        q = html.escape(m["question"])
+        present.update(m["event"].get("categories", []))
+    tabs = ['<button class=on data-cat="">All</button>']
+    tabs += [f'<button data-cat="{c.lower()}">{c}</button>' for c in CATEGORIES if c in present]
+    return "\n".join(tabs)
+
+
+def render_cards(markets, rate):
+    events = {}
+    for m in markets:
+        events.setdefault(m["event"]["slug"], []).append(m)
+    cards = []
+    for slug, ms in events.items():
+        ev = ms[0]["event"]
+        ms.sort(key=lambda m: -(price_for(m["outcomes"], "yes", 0) or 0))
+        vol = sum(m["volume"] for m in ms)
+        img = ""
+        if ev.get("image"):
+            img = f'<img src="{html.escape(ev["image"])}" alt="" width=40 height=40 loading=lazy>'
         href = html.escape(
-            "https://polymarket.com/market/" + urllib.parse.quote(m["slug"], safe="-_.~")
+            "https://polymarket.com/event/" + urllib.parse.quote(slug, safe="-_.~")
         )
-        yes = price_for(m["outcomes"], "yes", 0)
-        no = price_for(m["outcomes"], "no", 1)
-        yes_cell = f"{yes:.2f}" if yes is not None else DASH
-        no_cell = f"{no:.2f}" if no is not None else DASH
-        carry = f"{m['carry']:.1f}%" if m["carry"] is not None else DASH
-        days = str(m["days"]) if m["days"] is not None else DASH
-        end = html.escape(m["endDate"][:10]) if m["endDate"] else DASH
-        rows.append(
-            f'<tr><td><a href="{href}" rel="noopener">{q}</a>'
-            f"<td class=n>{yes_cell}<td class=n>{no_cell}<td class=n>{carry}<td class=n>{days}"
-            f"<td class=n>{fmt_num(m['liquidity'])}<td class=n>{fmt_num(m['volume'])}<td class=n>{end}"
+        title = f'<a class=title href="{href}" rel="noopener">{html.escape(ev["title"])}</a>'
+        if len(ms) == 1:
+            m = ms[0]
+            yes = price_for(m["outcomes"], "yes", 0)
+            body = (
+                f"<header>{img}{title}{gauge(yes)}</header>"
+                f'<div class=big><a class=yes href="{market_href(m)}" rel="noopener">Yes</a>'
+                f'<a class=no href="{market_href(m)}" rel="noopener">No</a></div>'
+            )
+        else:
+            rows = "\n".join(
+                f'<li><a class=label href="{market_href(m)}" rel="noopener">{html.escape(m["label"])}</a>'
+                f'<b>{pct(price_for(m["outcomes"], "yes", 0))}</b>'
+                f'<a class=yes href="{market_href(m)}" rel="noopener">Yes</a>'
+                f'<a class=no href="{market_href(m)}" rel="noopener">No</a></li>'
+                for m in ms
+            )
+            body = f"<header>{img}{title}</header><ul>{rows}</ul>"
+        cats = " ".join(c.lower() for c in ev.get("categories", []))
+        attrs = (
+            f'data-cats="{cats}" data-vol="{vol:.0f}" data-v24="{ev.get("volume24hr", 0):.0f}" '
+            f'data-liq="{ev.get("liquidity", 0):.0f}" data-comp="{ev.get("competitive", 0):.4f}" '
+            f'data-new="{html.escape(ev.get("created", "")[:19])}" data-end="{html.escape(ev.get("endDate", "")[:19])}"'
         )
-    return "\n".join(rows)
-
-
-def render_chart(markets):
-    """Scatter of carry vs days to resolution, inline SVG, log-scale y."""
-    pts = [(m["days"], m["carry"], m["question"]) for m in markets if m["carry"]]
-    if not pts:
-        return ""
-    w, h, pl, pr, pt, pb = 640, 250, 46, 10, 12, 30
-    xmax = max(d for d, c, q in pts) * 1.05
-    cmin, cmax = CURRENT_RATE, max(c for d, c, q in pts) * 1.2
-
-    def px(d):
-        return pl + d / xmax * (w - pl - pr)
-
-    def py(c):
-        span = math.log10(cmax) - math.log10(cmin)
-        return h - pb - (math.log10(c) - math.log10(cmin)) / span * (h - pb - pt)
-
-    out = [f'<svg viewBox="0 0 {w} {h}" role="img" aria-label="Annualized carry vs days to resolution, one point per market">']
-    out.append(f'<line x1="{pl}" y1="{h - pb}" x2="{w - pr}" y2="{h - pb}" stroke="#21262d"/>')
-    out.append(f'<line x1="{pl}" y1="{pt}" x2="{pl}" y2="{h - pb}" stroke="#21262d"/>')
-    out.append(f'<text x="{pl - 6}" y="{h - pb}" fill="#8b949e" font-size="10" text-anchor="end" dominant-baseline="middle">{CURRENT_RATE:g}%</text>')
-    for tick in (10, 30, 100, 300, 1000):
-        if cmin < tick <= cmax:
-            ty = py(tick)
-            out.append(f'<line x1="{pl}" y1="{ty:.1f}" x2="{w - pr}" y2="{ty:.1f}" stroke="#21262d" stroke-dasharray="2 4"/>')
-            out.append(f'<text x="{pl - 6}" y="{ty:.1f}" fill="#8b949e" font-size="10" text-anchor="end" dominant-baseline="middle">{tick}%</text>')
-    step = 180 if xmax > 400 else 90
-    for tick in range(0, int(xmax) + 1, step):
-        tx = px(tick)
-        out.append(f'<text x="{tx:.1f}" y="{h - pb + 14}" fill="#8b949e" font-size="10" text-anchor="middle">{tick}d</text>')
-    for d, c, q in pts:
-        label = html.escape(f"{q} \u2014 {c:.1f}% / {d}d")
-        out.append(f'<circle cx="{px(d):.1f}" cy="{py(c):.1f}" r="2.5" fill="#3fb950" fill-opacity="0.55"><title>{label}</title></circle>')
-    out.append("</svg>")
-    return "\n".join(out)
-
-
-def render_rate_rows(hist):
-    rows = []
-    for r in reversed(hist["rates"]):
-        src = html.escape(r["source"])
-        rows.append(
-            f"<tr><td class=n>{r['apy']:.2f}%<td class=n>{html.escape(r['since'])}"
-            f"<td><a href=\"{src}\" rel=\"noopener\">source</a>"
-        )
-    return "\n".join(rows)
+        cards.append((ev.get("volume24hr", 0), f"""<article class=card {attrs}>
+{body}
+<footer><span>{fmt_vol(vol)} Vol.</span><span class=badge>{SPROUT}Earn {rate}%</span></footer>
+</article>"""))
+    cards.sort(key=lambda c: -c[0])
+    return len(events), "\n".join(c[1] for c in cards)
 
 
 TEMPLATE = string.Template("""<!doctype html>
@@ -299,7 +351,7 @@ TEMPLATE = string.Template("""<!doctype html>
 <title>Polymarket Holding Rewards — Live APY Tracker</title>
 <meta name="description" content="$meta_description">
 <link rel="canonical" href="$site_url/">
-<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="styles.css">
 <meta property="og:title" content="Polymarket Holding Rewards — Live APY Tracker">
 <meta property="og:description" content="$meta_description">
 <meta property="og:type" content="website">
@@ -308,49 +360,46 @@ TEMPLATE = string.Template("""<!doctype html>
 </head>
 <body>
 <main>
-<h1>Polymarket Holding Rewards Tracker</h1>
-<p>Polymarket currently pays <strong>$rate% APY</strong> in holding rewards on <strong>$count</strong> eligible markets. Updated $updated_human. Holding rewards accrue daily to positions held in eligible markets. Unofficial tracker.</p>
-
-<div class=cols>
-<section>
-<h2 id="markets">Eligible Markets</h2>
-<div class=scroll>
-<table id="mkts">
-<thead><tr><th>Market<th class=n>Yes<th class=n>No<th class=n>Carry<th class=n>Days<th class=n>Liquidity<th class=n>Volume<th class=n>Ends</thead>
-<tbody>
-$market_rows
-</tbody>
-</table>
+<div class=top>
+<h1>Holding Rewards</h1>
+<p class=sub>Every Polymarket market that pays the <span class=badge>$sprout Earn $rate%</span> holding reward, in one place. $count markets in $n_events events. Updated $updated_human.</p>
+<details class=explain>
+<summary>What is the $rate% holding reward?</summary>
+<div>
+<p>Polymarket pays you <b>$rate% a year on the value of your position</b> in these markets, on top of whatever you win or lose on the bet itself. It's meant to keep prices accurate on long-term markets, where people otherwise wouldn't want to tie up money for months.</p>
+<ul>
+<li><b>Yes and No both count.</b> Your whole position in the market earns it, valued at the current midpoint price.</li>
+<li><b>Sampled hourly, paid daily.</b> Your position value is checked once an hour at a random time and the reward lands in your account every day. Nothing to stake, lock or claim.</li>
+<li><b>Example:</b> $$1,000 of shares held for a year earns about $$$rate_dollars (about $$$rate_daily a day), as long as the price stays the same. If the price moves, the reward moves with your position's value.</li>
+<li><b>You can still lose the bet.</b> The reward doesn't protect you if your side resolves to $$0. Positions priced near 99¢ are the closest thing to a savings account.</li>
+<li><b>Only some markets qualify.</b> Polymarket picks them. The rate is set by Polymarket and can change: it was 3.25% until Dec 9, 2026.</li>
+</ul>
+<p class=src>Source: <a href="$rate_source" rel="noopener">Polymarket's holding rewards help article</a> (it still lists the old 3.25% rate; polymarket.com shows $rate%).</p>
 </div>
-<p class=fn>Carry: annualized (simple, non-compounded) return of buying the favorite side at the current best ask, net of the taker fee where the market charges one, holding to scheduled resolution, plus the $rate% holding reward. Assumes the favorite pays out $$1 on the end date — higher carry means the market prices real uncertainty, not free yield. Resolution can lag the end date.</p>
-</section>
-
-<section>
-<h2 id="rate">Current Rate</h2>
-<p>The current holding rewards rate is <strong>$rate% APY</strong>, last verified on $rate_since against the official Polymarket documentation. The rate is set by Polymarket and can change at any time.</p>
-
-<h2 id="carry">Carry vs Time to Resolution</h2>
-<p>One point per eligible market: annualized carry (log scale) against days until scheduled resolution. Hover a point for the market. Points near the $rate% floor are priced as near-certain; anything far above it carries real resolution risk.</p>
-$chart
-
-<h2 id="history">Rate History</h2>
-<table>
-<thead><tr><th class=n>APY<th class=n>Since<th>Source</thead>
-<tbody>
-$rate_rows
-</tbody>
-</table>
-
-<h2 id="how">How Holding Rewards Work</h2>
-<p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Eligibility is decided per event: this page lists a market only when its event shows the &quot;Earn $rate%&quot; badge on polymarket.com, refreshed once a day from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
-</section>
+</details>
 </div>
-
-<footer>
-<p>Unofficial. Not affiliated with Polymarket. Not financial advice. Data from the public Gamma API. <a href="$repo_url" rel="noopener">Source on GitHub</a>. Last updated $updated_iso.</p>
+<div class=bar>
+<nav id=cats>
+$nav
+</nav>
+<label class=sort>Sort by <select id=sort>
+<option value=v24 selected>Trending</option>
+<option value=vol>Total volume</option>
+<option value=liq>Liquidity</option>
+<option value=new>Newest</option>
+<option value=end>Ending soon</option>
+<option value=comp>Competitive</option>
+</select></label>
+</div>
+<div class=grid id=cards>
+$cards
+</div>
+<p id=empty hidden>No markets in this category.</p>
+<footer class=site>
+<p>Unofficial. Not affiliated with Polymarket. Not financial advice. Data from the public Gamma API, refreshed daily. <a href="$repo_url" rel="noopener">Source on GitHub</a>.</p>
 </footer>
 </main>
-<script src="/app.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
 """)
@@ -390,20 +439,22 @@ def render_site(markets, hist, fetched_at):
         },
     ], separators=(",", ":"))
 
+    n_events, cards = render_cards(markets, f"{CURRENT_RATE:g}")
     page = TEMPLATE.substitute(
         meta_description=meta_description,
         site_url=SITE_URL,
         repo_url=REPO_URL,
         json_ld=json_ld,
         rate=f"{CURRENT_RATE:g}",
-        rate_since=RATE_SINCE,
-        rate_source=RATE_SOURCE,
         count=count,
         updated_human=fetched_at[:16].replace("T", " ") + " UTC",
-        updated_iso=fetched_at,
-        market_rows=render_rows(markets),
-        chart=render_chart(markets),
-        rate_rows=render_rate_rows(hist),
+        cards=cards,
+        nav=render_nav(markets),
+        sprout=SPROUT,
+        rate_source=RATE_SOURCE,
+        rate_dollars=f"{10 * CURRENT_RATE:g}",
+        rate_daily=f"{10 * CURRENT_RATE / 365:.2f}",
+        n_events=n_events,
     )
     (PUBLIC / "index.html").write_text(page)
     (PUBLIC / "sitemap.xml").write_text(
@@ -423,7 +474,7 @@ def main():
     qualified = qualifying_events(flagged)
     if not qualified:
         die("canary tripped: no event passes the eligibility rule")
-    print(f"{len(qualified)} events qualify (all active markets flagged, non-sports)")
+    print(f"{len(qualified)} events qualify (all active markets flagged)")
 
     eligible = [
         simplify(m, qualified) for m in flagged
@@ -431,10 +482,11 @@ def main():
     ]
     if not eligible:
         die("canary tripped: zero eligible markets after event filter")
-    eligible.sort(key=lambda m: m["liquidity"], reverse=True)
     now = datetime.now(timezone.utc)
     for m in eligible:
         m["carry"], m["days"] = carry_and_days(m, now)
+    # highest annualized return first; markets with no computable carry go last
+    eligible.sort(key=lambda m: (m["carry"] is None, -(m["carry"] or 0), -m["liquidity"]))
     print(f"{len(eligible)} markets eligible for holding rewards")
 
     hist = update_rate_history()

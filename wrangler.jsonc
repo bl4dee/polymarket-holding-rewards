@@ -1,0 +1,9 @@
+// Cloudflare Workers static-assets site: serves public/ as-is (no Worker code).
+// Workers Builds runs `npx wrangler deploy` on every push to main.
+{
+  "name": "polymarket-holding-rewards",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./public"
+  }
+}
