@@ -2,7 +2,7 @@
 
 [![update-data](https://github.com/bl4dee/polymarket-holding-rewards/actions/workflows/update.yml/badge.svg)](https://github.com/bl4dee/polymarket-holding-rewards/actions/workflows/update.yml)
 
-Live tracker of every Polymarket market eligible for holding rewards (currently 3.25% APY), refreshed every 30 minutes.
+Live tracker of every Polymarket market eligible for holding rewards (currently 3.25% APY), refreshed once a day.
 
 Live site: https://polymarket-holding-rewards.pages.dev
 
@@ -13,7 +13,7 @@ Live site: https://polymarket-holding-rewards.pages.dev
 ```
 Gamma API (public, no auth)
       |
-      |  GitHub Actions cron, every 30 min
+      |  GitHub Actions cron, daily
       v
  build.py (Python stdlib only)
       |  keyset pagination -> filter holdingRewardsEnabled
@@ -62,9 +62,9 @@ Notes from probing the real API (do not "simplify" these away):
 ## Limitations
 
 - The 3.25% APY figure is a constant in `build.py`, verified manually against the [official documentation](https://docs.polymarket.com/polymarket-learn/trading/holding-rewards). The Gamma API does not expose the rate, so a rate change requires a one-line edit. The eligibility list itself is fully automatic.
-- "Every 30 minutes" is best-effort: GitHub scheduled workflows can be delayed or skipped under load, and GitHub disables cron on repos with no activity for 60 days (a commit re-enables it).
+- The daily schedule is best-effort: GitHub scheduled workflows can be delayed or skipped under load, and GitHub disables cron on repos with no activity for 60 days (a commit re-enables it).
 - Eligibility is inferred, not published. The Gamma API's market flag over-selects, the help-center event list is stale, and the site badge is the only user-visible ground truth. This tracker reproduces the badge rule (all active markets in the event flagged, non-sports); if Polymarket changes that frontend logic, the list can drift until the rule is re-derived.
-- Prices and liquidity are snapshots at fetch time, up to 30 minutes stale. This is a directory, not a trading terminal.
+- Prices and liquidity are snapshots at fetch time, up to a day stale. This is a directory, not a trading terminal.
 - With ~220 eligible markets the uncompressed HTML runs ~60 KB; compressed transfer stays under the 30 KB target thanks to Cloudflare's brotli/gzip.
 
 ## Local development

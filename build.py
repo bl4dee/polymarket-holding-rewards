@@ -342,7 +342,7 @@ $rate_rows
 </table>
 
 <h2 id="how">How Holding Rewards Work</h2>
-<p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Eligibility is decided per event: this page lists a market only when its event shows the &quot;Earn $rate%&quot; badge on polymarket.com, refreshed every 30 minutes from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
+<p>Polymarket pays a yield, currently $rate% APY, on the value of shares held in eligible markets. Rewards accrue daily and are paid automatically — there is nothing to stake, lock, or claim. Eligibility is decided per event: this page lists a market only when its event shows the &quot;Earn $rate%&quot; badge on polymarket.com, refreshed once a day from the public Gamma API. See the official <a href="$rate_source" rel="noopener">Polymarket holding rewards documentation</a> for full details.</p>
 </section>
 </div>
 
@@ -366,14 +366,14 @@ def render_site(markets, hist, fetched_at):
     count = len(markets)
     meta_description = html.escape(
         f"Polymarket currently pays {CURRENT_RATE}% APY on {count} eligible markets. "
-        "Live list of holding-rewards markets, updated every 30 minutes. Unofficial tracker."
+        "Live list of holding-rewards markets, updated daily. Unofficial tracker."
     )
     json_ld = json.dumps([
         {
             "@context": "https://schema.org",
             "@type": "Dataset",
             "name": "Polymarket holding-rewards eligible markets",
-            "description": f"Markets on Polymarket eligible for {CURRENT_RATE}% APY holding rewards, refreshed every 30 minutes from the public Gamma API.",
+            "description": f"Markets on Polymarket eligible for {CURRENT_RATE}% APY holding rewards, refreshed once a day from the public Gamma API.",
             "dateModified": fetched_at,
             "license": "https://opensource.org/license/mit",
             "distribution": {
