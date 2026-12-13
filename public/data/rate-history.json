@@ -4,6 +4,11 @@
       "apy": 3.25,
       "since": "2026-07-05",
       "source": "https://docs.polymarket.com/polymarket-learn/trading/holding-rewards"
+    },
+    {
+      "apy": 5,
+      "since": "2026-12-09",
+      "source": "https://help.polymarket.com/en/articles/13364459-holding-rewards"
     }
   ]
 }
