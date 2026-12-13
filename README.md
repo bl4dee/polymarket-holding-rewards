@@ -26,14 +26,3 @@ python3 -m http.server -d public 8000
 ```
 
 No dependencies besides Python 3. A full run takes about 10 minutes.
-
-## Things to know
-
-- The rate is not in the API. It is the `CURRENT_RATE` constant in `build.py` and has to be changed by hand. Polymarket's site code switched it from 3.25% to 5% on 2026-12-09. Their help article still says 3.25%.
-- `holdingRewardsEnabled` alone lists a few markets that polymarket.com does not badge, which is why step 3 exists.
-- The API blocks Python's default User-Agent, caps offset paging at 2,000 results (so the script uses `/markets/keyset`), and returns `outcomes` and `outcomePrices` as JSON strings.
-- Prices on the site can be up to a day old.
-
-## License
-
-MIT. Not affiliated with Polymarket. Not financial advice.

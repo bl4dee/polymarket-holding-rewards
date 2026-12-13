@@ -31,7 +31,7 @@ REPO_URL = "https://github.com/bl4dee/polymarket-holding-rewards"
 
 # rate isn't in the API. polymarket.com's frontend hardcodes it: 3.25% before
 # 2026-12-09 UTC, 5% from then on (help-center article still says 3.25%).
-# Checked 2026-12-13.
+# Checked 2026-12-13. Change by hand when Polymarket changes the rate.
 CURRENT_RATE = 5
 RATE_SOURCE = "https://help.polymarket.com/en/articles/13364459-holding-rewards"
 RATE_SINCE = "2026-12-09"
@@ -427,7 +427,6 @@ def render_site(markets, hist, fetched_at):
             "name": "Polymarket holding-rewards eligible markets",
             "description": f"Markets on Polymarket eligible for {CURRENT_RATE}% APY holding rewards, refreshed once a day from the public Gamma API.",
             "dateModified": fetched_at,
-            "license": "https://opensource.org/license/mit",
             "distribution": {
                 "@type": "DataDownload",
                 "encodingFormat": "application/json",
