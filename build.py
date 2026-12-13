@@ -429,6 +429,7 @@ def render_site(markets, hist, fetched_at):
             "name": "Polymarket holding-rewards eligible markets",
             "description": f"Markets on Polymarket eligible for {CURRENT_RATE}% APY holding rewards, refreshed once a day from the public Gamma API.",
             "dateModified": fetched_at,
+            "creator": {"@type": "Person", "name": "bl4dee", "url": "https://github.com/bl4dee"},
             "distribution": {
                 "@type": "DataDownload",
                 "encodingFormat": "application/json",
