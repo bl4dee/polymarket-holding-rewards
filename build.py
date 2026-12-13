@@ -348,6 +348,7 @@ TEMPLATE = string.Template("""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="google-site-verification" content="Jt94EwZKHS9Rj7gwRB7PPzaLacGfX9eEH4d3dtwL_RM">
 <title>Polymarket holding rewards markets</title>
 <meta name="description" content="$meta_description">
 <link rel="canonical" href="$site_url/">
