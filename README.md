@@ -1,8 +1,20 @@
-# polymarket-holding-rewards
+<p align="center">
+  <img src="docs/earn.png" alt="Earn 5%" width="220">
+</p>
 
-Lists every Polymarket market that pays the 5% holding reward.
+<h1 align="center">polymarket-holding-rewards</h1>
 
-Site: https://polymarket-holding-rewards.bl4dee.workers.dev
+<p align="center">
+  Lists every Polymarket market that pays the 5% holding reward.
+</p>
+
+<p align="center">
+  <a href="https://polymarket-holding-rewards.bl4dee.workers.dev"><b>Open the site</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/bl4dee/polymarket-holding-rewards/actions/workflows/update.yml"><img src="https://github.com/bl4dee/polymarket-holding-rewards/actions/workflows/update.yml/badge.svg" alt="update-data" align="center"></a>
+</p>
+
+![Screenshot of the site](docs/screenshot.png)
 
 ## How it works
 
